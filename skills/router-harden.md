@@ -7,7 +7,7 @@ SSH into the GL-MT3000 travel router at 192.168.8.1 and check every hardening it
 - User: root
 - SSH key already installed
 - WireGuard interface: wgclient1
-- WAN interfaces: eth0, apcli0
+- WAN interfaces: eth0, apcli0 (2.4 GHz WiFi client), apclix0 (5 GHz WiFi client)
 
 ## Instructions
 
@@ -34,6 +34,7 @@ cat > /etc/firewall.user << 'EOF'
 #!/bin/sh
 iptables -C FORWARD -i br-lan ! -o wgclient1 -j DROP 2>/dev/null || iptables -I FORWARD -i br-lan ! -o wgclient1 -j DROP
 iptables -C OUTPUT -o apcli0 -p udp --dport 123 -j DROP 2>/dev/null || iptables -I OUTPUT -o apcli0 -p udp --dport 123 -j DROP
+iptables -C OUTPUT -o apclix0 -p udp --dport 123 -j DROP 2>/dev/null || iptables -I OUTPUT -o apclix0 -p udp --dport 123 -j DROP
 iptables -C OUTPUT -o eth0 -p udp --dport 123 -j DROP 2>/dev/null || iptables -I OUTPUT -o eth0 -p udp --dport 123 -j DROP
 iptables -C OUTPUT -p icmp -m icmp --icmp-type 11 -j DROP 2>/dev/null || iptables -I OUTPUT -p icmp -m icmp --icmp-type 11 -j DROP
 EOF
@@ -80,7 +81,7 @@ Check that NTP (port 123) is blocked on WAN interfaces:
 ssh root@192.168.8.1 "iptables -L OUTPUT -n | grep 'dpt:123'"
 ```
 
-**Pass**: two DROP rules — one for eth0, one for apcli0  
+**Pass**: three DROP rules — one each for eth0, apcli0, apclix0  
 **Fail**: missing
 
 If missing — add to firewall.user (idempotent) and reload:
@@ -90,6 +91,7 @@ ssh root@192.168.8.1 "
 grep -q 'dport 123' /etc/firewall.user 2>/dev/null || {
 cat >> /etc/firewall.user << 'EOF'
 iptables -C OUTPUT -o apcli0 -p udp --dport 123 -j DROP 2>/dev/null || iptables -I OUTPUT -o apcli0 -p udp --dport 123 -j DROP
+iptables -C OUTPUT -o apclix0 -p udp --dport 123 -j DROP 2>/dev/null || iptables -I OUTPUT -o apclix0 -p udp --dport 123 -j DROP
 iptables -C OUTPUT -o eth0 -p udp --dport 123 -j DROP 2>/dev/null || iptables -I OUTPUT -o eth0 -p udp --dport 123 -j DROP
 EOF
 }

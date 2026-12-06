@@ -20,7 +20,6 @@
    - [Block Traceroute Responses](#block-traceroute-responses-privacy-enhancement)
    - [Kill Switch Implementation](#kill-switch-implementation)
    - [NTP Leak Prevention](#ntp-leak-prevention)
-   - [VPN Watchdog](#vpn-watchdog)
 6. [Phase 3: Device Security](#phase-3-device-security)
    - [Work Laptop Configuration](#work-laptop-configuration)
    - [MDM & Hardware Considerations](#mdm--hardware-considerations)
@@ -385,7 +384,9 @@ cat > /etc/firewall.user << 'EOF'
 iptables -C FORWARD -i br-lan ! -o wgclient1 -j DROP 2>/dev/null || iptables -I FORWARD -i br-lan ! -o wgclient1 -j DROP
 
 # Block NTP from leaking your real WAN IP to time servers
+# apcli0 = 2.4 GHz WiFi client, apclix0 = 5 GHz WiFi client (newer GL-MT3000 firmware uses apclix0)
 iptables -C OUTPUT -o apcli0 -p udp --dport 123 -j DROP 2>/dev/null || iptables -I OUTPUT -o apcli0 -p udp --dport 123 -j DROP
+iptables -C OUTPUT -o apclix0 -p udp --dport 123 -j DROP 2>/dev/null || iptables -I OUTPUT -o apclix0 -p udp --dport 123 -j DROP
 iptables -C OUTPUT -o eth0 -p udp --dport 123 -j DROP 2>/dev/null || iptables -I OUTPUT -o eth0 -p udp --dport 123 -j DROP
 EOF
 ```
@@ -452,45 +453,10 @@ The kill switch script above already includes NTP blocking. To verify it is acti
 
 ```bash
 iptables -L OUTPUT -n | grep 'dpt:123'
-# Should show DROP rules for eth0 and apcli0
+# Should show DROP rules for eth0, apcli0 and apclix0
 ```
 
 **Note**: With NTP blocked, your router clock will not auto-sync. This is acceptable and actually desirable — you want the clock locked to your home timezone, not auto-updating to the local timezone wherever you travel.
-
-### VPN Watchdog
-
-The kill switch blocks traffic when the VPN drops, but it does not restart the VPN automatically. Without a watchdog, your internet stays dead until you manually reconnect. This script fixes that.
-
-```bash
-# FROM ROUTER TERMINAL: Create watchdog script
-cat > /usr/bin/vpn-watchdog.sh << 'EOF'
-#!/bin/sh
-# Ping through the VPN tunnel - if no response, restart VPN client
-if ! ping -c 2 -W 5 -I wgclient1 1.1.1.1 >/dev/null 2>&1; then
-    logger -t vpn-watchdog 'VPN tunnel dead - restarting'
-    /etc/init.d/vpn-client restart
-fi
-EOF
-chmod +x /usr/bin/vpn-watchdog.sh
-
-# Add to crontab - runs every 5 minutes
-grep -q vpn-watchdog /etc/crontabs/root 2>/dev/null || \
-  echo '*/5 * * * * /usr/bin/vpn-watchdog.sh' >> /etc/crontabs/root
-
-# Enable and start cron
-/etc/init.d/cron enable
-/etc/init.d/cron restart
-```
-
-> Replace `wgclient1` with your actual interface name if different.
-
-**Verify it is running**:
-```bash
-cat /etc/crontabs/root | grep vpn-watchdog
-/etc/init.d/cron status
-```
-
-**Resource impact**: Negligible. Two ping packets every 5 minutes. The GL-MT3000 and similar routers handle WireGuard encryption continuously — this watchdog is a rounding error by comparison.
 
 ---
 
@@ -774,9 +740,7 @@ tar -czf /root/backups/config_$BACKUP_DATE.tar.gz \
   /etc/config/wireguard_server \
   /etc/config/ovpnclient \
   /etc/firewall.user \
-  /etc/sysctl.conf \
-  /etc/crontabs/root \
-  /usr/bin/vpn-watchdog.sh
+  /etc/sysctl.conf
 
 echo "Backup created: /root/backups/config_$BACKUP_DATE.tar.gz"
 ```
@@ -786,7 +750,7 @@ echo "Backup created: /root/backups/config_$BACKUP_DATE.tar.gz"
 ssh root@192.168.8.1 "cat /root/backups/config_*.tar.gz" > ~/Downloads/gl-router-backup.tar.gz
 ```
 
-**What this backup contains**: All network, firewall, DNS, wireless, VPN (WireGuard + OpenVPN) configs, kill switch script, NTP block rules, VPN watchdog, and system settings. Restoring this gets you back to a fully configured state.
+**What this backup contains**: All network, firewall, DNS, wireless, VPN (WireGuard + OpenVPN) configs, kill switch script, NTP block rules, and system settings. Restoring this gets you back to a fully configured state.
 
 ### Emergency Restore
 ```bash
@@ -959,7 +923,6 @@ But these add complexity with minimal security gain for your use case.
 - [ ] Kill switch registered as UCI firewall include
 - [ ] No duplicate kill switch rules (`iptables -L FORWARD -n | grep br-lan` shows exactly 1)
 - [ ] NTP leak blocked (`iptables -L OUTPUT -n | grep dpt:123`)
-- [ ] VPN watchdog running (`/etc/init.d/cron status`)
 - [ ] IPv6 completely disabled (`test-ipv6.com` shows 0/10)
 - [ ] Hostname masked (`uci get system.@system[0].hostname` returns generic name)
 - [ ] Traceroute responses blocked
@@ -983,7 +946,7 @@ But these add complexity with minimal security gain for your use case.
 ✅ **Perfect Setup**:
 - All leak tests show home location only
 - DNS matches your home network exactly
-- Kill switch tested and working — blocks traffic instantly when VPN drops, auto-reconnects via watchdog
+- Kill switch tested and working — blocks traffic instantly when VPN drops, reconnects through GL's built-in VPN client
 - No IPv6 connectivity
 - Indistinguishable from being at home
 - Router doesn't reveal brand/model in network traces
