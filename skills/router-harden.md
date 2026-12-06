@@ -99,42 +99,7 @@ EOF
 
 ---
 
-### 4. VPN Watchdog
-
-Check that the watchdog script exists and the cron job is active:
-
-```bash
-ssh root@192.168.8.1 "
-ls -la /usr/bin/vpn-watchdog.sh 2>/dev/null || echo 'MISSING'
-cat /etc/crontabs/root 2>/dev/null | grep vpn-watchdog || echo 'CRON MISSING'
-/etc/init.d/cron status
-"
-```
-
-**Pass**: script exists, cron entry present, cron running  
-**Fail**: any of the three missing
-
-If missing — create script, add cron, restart cron:
-
-```bash
-ssh root@192.168.8.1 "
-cat > /usr/bin/vpn-watchdog.sh << 'EOF'
-#!/bin/sh
-if ! ping -c 2 -W 5 -I wgclient1 1.1.1.1 >/dev/null 2>&1; then
-    logger -t vpn-watchdog 'VPN tunnel dead - restarting'
-    /etc/init.d/vpn-client restart
-fi
-EOF
-chmod +x /usr/bin/vpn-watchdog.sh
-grep -q vpn-watchdog /etc/crontabs/root 2>/dev/null || echo '*/5 * * * * /usr/bin/vpn-watchdog.sh' >> /etc/crontabs/root
-/etc/init.d/cron enable
-/etc/init.d/cron restart
-"
-```
-
----
-
-### 5. Traceroute Block
+### 4. Traceroute Block
 
 Check that ICMP time-exceeded (type 11) is blocked in OUTPUT:
 
@@ -169,7 +134,7 @@ iptables -I OUTPUT -p icmp -m icmp --icmp-type 11 -j DROP
 
 ---
 
-### 6. IPv6 Disabled
+### 5. IPv6 Disabled
 
 Check kernel-level and UCI:
 
@@ -208,7 +173,7 @@ uci commit dhcp
 
 ---
 
-### 7. DNS Hardening
+### 6. DNS Hardening
 
 Check that dnsmasq ignores ISP DNS and uses Cloudflare only:
 
@@ -241,7 +206,7 @@ uci commit network
 
 ---
 
-### 8. Hostname
+### 7. Hostname
 
 Check the hostname is not revealing the router brand:
 
@@ -264,7 +229,7 @@ uci commit system
 
 ---
 
-### 9. VPN Status
+### 8. VPN Status
 
 Check that WireGuard is connected and passing traffic:
 
@@ -300,9 +265,7 @@ echo '=== TRACEROUTE BLOCK ===' && iptables -L OUTPUT -n | grep 'icmp type 11' |
 echo '=== IPV6 KERNEL ===' && sysctl -n net.ipv6.conf.all.disable_ipv6
 echo '=== DNS NORESOLV ===' && uci get dhcp.@dnsmasq[0].noresolv 2>/dev/null
 echo '=== HOSTNAME ===' && uci get system.@system[0].hostname
-echo '=== WATCHDOG ===' && grep -c vpn-watchdog /etc/crontabs/root 2>/dev/null
 echo '=== VPN INTERFACE ===' && ip link show wgclient1 2>/dev/null | grep -o 'UP\|UNKNOWN\|DOWN' | head -1
-echo '=== CRON RUNNING ===' && /etc/init.d/cron status
 "
 ```
 
